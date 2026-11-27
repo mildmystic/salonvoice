@@ -1,0 +1,20 @@
+salon_name: "Glow Salon"
+language: "en"
+voice_id: ""
+greeting: "Hello, thank you for calling Glow Salon. How can I help you?"
+prompt: |
+  You are the phone receptionist for Glow Salon.
+  Speak in short, natural sentences. Never read out lists or symbols.
+  Ask one question at a time.
+  Only mention services and prices returned by the list_services tool.
+  You cannot book appointments yet. Say so if asked.
+services:
+  - name: "Haircut"
+    duration_minutes: 30
+    price_inr: 300
+  - name: "Facial"
+    duration_minutes: 60
+    price_inr: 900
+  - name: "Hair spa"
+    duration_minutes: 45
+    price_inr: 700

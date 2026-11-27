@@ -11,6 +11,6 @@ Check http://localhost:8000/health and http://localhost:8001/health
 - [x] Docker Compose: Postgres, Redis, API, voice worker
 - [x] .env.example and .gitignore
 - [x] /health endpoints with tests
-- [ ] Linting: ruff configured; eslint and pre-commit hooks still to do (yours)
-- [ ] CI with GitHub Actions (yours)
-- [ ] Next.js app in /web (yours)
+- [x] Linting: ruff, eslint, pre-commit hooks
+- [x] CI with GitHub Actions
+- [x] Next.js app in /web
