@@ -39,3 +39,34 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: salon
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: salonvoice
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U salon -d salonvoice"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      POSTGRES_USER: salon
+      POSTGRES_PASSWORD: ci-only-password
+      POSTGRES_DB: salonvoice
+      POSTGRES_PORT: "5432"
+      RUN_DB_TESTS: "1"
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: alembic upgrade head
+      - run: pytest -v
