@@ -59,3 +59,27 @@ def free_slots(
             slots.append(start.astimezone(zone))
         start += rules.step
     return slots
+
+
+def is_free(
+    start: datetime,
+    duration: timedelta,
+    bookings: Iterable[Busy] = (),
+    breaks: Iterable[Busy] = (),
+    rules: Rules = DEFAULT_RULES,
+    now: datetime | None = None,
+) -> bool:
+    """Can this exact start time be booked? Any minute is allowed."""
+    zone = ZoneInfo(rules.timezone)
+    day = start.astimezone(zone).date()
+    if duration <= timedelta(0) or day.weekday() in rules.closed_weekdays:
+        return False
+    start = start.astimezone(UTC)
+    end = start + duration
+    opening = datetime.combine(day, rules.opens, zone)
+    closing = datetime.combine(day, rules.closes, zone)
+    if start < opening or end > closing or (now is not None and start < now):
+        return False
+    blocked = [(b.start - rules.buffer, b.end + rules.buffer) for b in bookings]
+    blocked += [(b.start, b.end) for b in breaks]
+    return not any(start < busy_end and end > busy_start for busy_start, busy_end in blocked)

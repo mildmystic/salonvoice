@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.services.availability import Busy, Rules, free_slots
+from app.services.availability import Busy, Rules, free_slots, is_free
 
 IST = ZoneInfo("Asia/Kolkata")
 DAY = date(2026, 12, 1)
@@ -78,3 +78,18 @@ def test_gap_between_two_bookings_is_too_small() -> None:
     bookings = [Busy(at(10), at(11)), Busy(at(11, 30), at(12, 30))]
 
     assert "11:00" not in times(free_slots(DAY, HALF_HOUR, bookings=bookings))
+
+
+def test_any_minute_can_be_requested() -> None:
+    assert is_free(at(12, 10), HALF_HOUR)
+
+
+def test_requested_time_respects_the_gap() -> None:
+    booking = Busy(at(11), at(12))
+
+    assert not is_free(at(12, 5), HALF_HOUR, bookings=[booking])
+    assert is_free(at(12, 10), HALF_HOUR, bookings=[booking])
+
+
+def test_appointment_that_ends_after_closing_is_rejected() -> None:
+    assert not is_free(at(19, 45), HALF_HOUR)
