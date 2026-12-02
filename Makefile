@@ -22,7 +22,7 @@ migrate:
 	cd api && "$(PY)" -m alembic upgrade head
 db-test: export RUN_DB_TESTS = 1
 db-test:
-	cd api && "$(PY)" -m pytest tests/test_schema.py -v
+	cd api && "$(PY)" -m pytest tests/test_schema.py tests/test_booking.py -v
 bot:
 	cd voice && uv run --no-project --python 3.12 --with-requirements requirements-agent.txt bot.py
 format:
