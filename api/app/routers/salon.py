@@ -94,6 +94,11 @@ class BookingOut(BaseModel):
     appointment_id: int
 
 
+# Reschedule ke liye sirf naya time chahiye (timezone ke saath).
+class RescheduleIn(BaseModel):
+    new_start_at: datetime
+
+
 # Salon ki saari services (naam, time, price) ki list deta hai.
 @router.get("/services", response_model=list[ServiceOut])
 def list_services(salon_id: int, conn: Conn):
@@ -203,10 +208,40 @@ def book(salon_id: int, body: BookingIn, conn: Conn):
     return {"appointment_id": appointment_id}
 
 
-# Appointment cancel karta hai (row delete nahi hoti, sirf status badalta hai).
-# Pehle se cancelled ya galat id ho toh 404.
+# Appointment cancel karta hai. Window nikal chuki ho toh 409, id galat ho toh 404.
 @router.post("/appointments/{appointment_id}/cancel")
 def cancel(salon_id: int, appointment_id: int, conn: Conn):
-    if not booking.cancel_appointment(conn, salon_id=salon_id, appointment_id=appointment_id):
+    try:
+        cancelled = booking.cancel_appointment(
+            conn, salon_id=salon_id, appointment_id=appointment_id, now=datetime.now(UTC)
+        )
+    except booking.TooLate as error:
+        raise HTTPException(409, str(error)) from error
+    if not cancelled:
         raise HTTPException(404, "No active appointment with that id.")
     return {"cancelled": True}
+
+
+# Appointment ka time badalta hai. 404 = appointment nahi mili, 422 = timezone nahi hai,
+# 409 = naya time nahi mil sakta, abhi kisi ne le liya, ya window nikal chuki hai.
+@router.post("/appointments/{appointment_id}/reschedule")
+def reschedule(salon_id: int, appointment_id: int, body: RescheduleIn, conn: Conn):
+    try:
+        booking.reschedule_appointment(
+            conn,
+            salon_id=salon_id,
+            appointment_id=appointment_id,
+            new_start_at=body.new_start_at,
+            now=datetime.now(UTC),
+        )
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except booking.TooLate as error:
+        raise HTTPException(409, str(error)) from error
+    except booking.NotAvailable as error:
+        raise HTTPException(409, "That time cannot be booked.") from error
+    except booking.SlotTaken as error:
+        raise HTTPException(409, "That time was just taken.") from error
+    return {"rescheduled": True}
