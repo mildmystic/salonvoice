@@ -25,6 +25,11 @@ class SlotTaken(Exception):
     """Someone else booked an overlapping time first."""
 
 
+# Appointment ke start time ke bahut paas hone ki wajah se cancel ya reschedule nahi ho sakta.
+class TooLate(Exception):
+    """Cancellation window nikal chuki hai."""
+
+
 def _duration(conn: Connection, salon_id: int, service_id: int) -> timedelta:
     minutes = conn.execute(  # ye function Database se selected service ki duration nikalta hai.
         text("SELECT duration_minutes FROM services WHERE id = :id AND salon_id = :salon"),
@@ -37,15 +42,20 @@ def _duration(conn: Connection, salon_id: int, service_id: int) -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _busy(conn: Connection, staff_id: int, low: datetime, high: datetime) -> list[Busy]:
-    rows = conn.execute(  # ye function Database se stylist ki existing appointments fetch
-        # karta hai jo cancelled nahi hain.
+# Stylist ki maujooda (cancelled ke alawa) appointments nikalta hai.
+# exclude_id wali appointment ko chhod deta hai, taaki reschedule karte waqt
+# appointment apne hi purane time se na takraye.
+def _busy(
+    conn: Connection, staff_id: int, low: datetime, high: datetime, exclude_id: int | None = None
+) -> list[Busy]:
+    rows = conn.execute(
         text(
             "SELECT start_at, end_at FROM appointments"
             " WHERE staff_id = :staff AND status <> 'cancelled'"
             " AND start_at < :high AND end_at > :low"
+            " AND (CAST(:exclude AS BIGINT) IS NULL OR id <> :exclude)"
         ),
-        {"staff": staff_id, "low": low, "high": high},
+        {"staff": staff_id, "low": low, "high": high, "exclude": exclude_id},
     )
     return [Busy(row.start_at, row.end_at) for row in rows]
 
@@ -195,14 +205,100 @@ def book_appointment(
     )
 
 
-def cancel_appointment(conn: Connection, *, salon_id: int, appointment_id: int) -> bool:
-    # Ye appointment delete nahi karta, sirf uska status change karta hai.
-    """True if a booked appointment was cancelled. Cancellation-window rules come later."""
-    result = conn.execute(
+# Check karta hai ki appointment start hone mein abhi window se zyada time bacha hai.
+# now = None ho toh check chhod deta hai (sirf tests ke liye). Nahi toh TooLate raise karta hai.
+def _check_window(start_at: datetime, window_hours: int, now: datetime | None) -> None:
+    if now is not None and start_at - now < timedelta(hours=window_hours):
+        raise TooLate(f"Changes need at least {window_hours} hours notice.")
+
+
+# Appointment cancel karta hai (row delete nahi hoti, sirf status badalta hai).
+# True = cancel ho gayi, False = aisi koi active appointment nahi mili.
+# FOR UPDATE row ko lock karta hai, taaki same waqt par koi aur ise na badal de.
+def cancel_appointment(
+    conn: Connection, *, salon_id: int, appointment_id: int, now: datetime | None = None
+) -> bool:
+    row = conn.execute(
         text(
-            "UPDATE appointments SET status = 'cancelled'"
-            " WHERE id = :id AND salon_id = :salon AND status = 'booked'"
+            "SELECT a.start_at, sa.cancel_window_hours FROM appointments a"
+            " JOIN salons sa ON sa.id = a.salon_id"
+            " WHERE a.id = :id AND a.salon_id = :salon AND a.status = 'booked'"
+            " FOR UPDATE OF a"
         ),
         {"id": appointment_id, "salon": salon_id},
+    ).first()
+    if row is None:
+        return False
+    _check_window(row.start_at, row.cancel_window_hours, now)
+    conn.execute(
+        text("UPDATE appointments SET status = 'cancelled' WHERE id = :id"),
+        {"id": appointment_id},
     )
-    return result.rowcount == 1
+    return True
+
+
+# Appointment ko naye time par le jata hai (stylist aur service wahi rehte hain).
+# Pehle purane time ki window check hoti hai, phir naye time par saare rules
+# (working hours, break, gap) wahi lagte hain jo booking par lagte hain.
+def reschedule_appointment(
+    conn: Connection,
+    *,
+    salon_id: int,
+    appointment_id: int,
+    new_start_at: datetime,
+    now: datetime | None = None,
+) -> None:
+    if new_start_at.tzinfo is None:
+        raise ValueError("new_start_at must include a timezone")
+    row = conn.execute(
+        text(
+            "SELECT a.staff_id, a.start_at, sa.cancel_window_hours, sv.duration_minutes"
+            " FROM appointments a"
+            " JOIN salons sa ON sa.id = a.salon_id"
+            " JOIN services sv ON sv.id = a.service_id"
+            " WHERE a.id = :id AND a.salon_id = :salon AND a.status = 'booked'"
+            " FOR UPDATE OF a"
+        ),
+        {"id": appointment_id, "salon": salon_id},
+    ).first()
+    if row is None:
+        raise LookupError("appointment not found")
+    _check_window(row.start_at, row.cancel_window_hours, now)
+
+    duration = timedelta(minutes=row.duration_minutes)
+    zone_name = _zone_name(conn, salon_id)
+    day = new_start_at.astimezone(ZoneInfo(zone_name)).date()
+    working = _staff_day(conn, salon_id, row.staff_id, day, zone_name)
+    if working is None:
+        raise NotAvailable("not working that day")
+    rules, breaks = working
+    # exclude_id: khud ki appointment ko busy mein nahi ginte.
+    busy = _busy(
+        conn,
+        row.staff_id,
+        new_start_at - timedelta(days=1),
+        new_start_at + timedelta(days=1),
+        exclude_id=appointment_id,
+    )
+    if not is_free(new_start_at, duration, bookings=busy, breaks=breaks, rules=rules, now=now):
+        raise NotAvailable("that time cannot be booked")
+    try:
+        # Savepoint: update fail ho toh sirf ye step undo hota hai.
+        with conn.begin_nested():
+            conn.execute(
+                text(
+                    "UPDATE appointments SET start_at = :start, end_at = :end"
+                    " WHERE id = :id AND salon_id = :salon"
+                ),
+                {
+                    "start": new_start_at,
+                    "end": new_start_at + duration,
+                    "id": appointment_id,
+                    "salon": salon_id,
+                },
+            )
+    except IntegrityError as error:
+        # Database ka overlap rule (no_double_booking) last safety net hai.
+        if "no_double_booking" in str(error):
+            raise SlotTaken("that time was just taken") from error
+        raise

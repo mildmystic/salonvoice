@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.db import get_conn
 from app.main import app
@@ -130,3 +131,44 @@ def test_booking_with_unknown_customer_returns_400(client, base, ids) -> None:
     )
 
     assert response.status_code == 400
+
+
+# Reschedule ke baad purana slot khaali dikhna chahiye aur naya bhara hua.
+def test_reschedule_moves_the_slot(client, base, ids) -> None:
+    created = client.post(f"{base}/appointments", json=body(ids)).json()["appointment_id"]
+
+    response = client.post(
+        f"{base}/appointments/{created}/reschedule", json={"new_start_at": f"{DAY}T15:00:00+05:30"}
+    )
+
+    assert response.status_code == 200
+    times = slot_times(client, base, ids)
+    assert "12:00" in times
+    assert "15:00" not in times
+
+
+# Window ko 100000 ghante (lagbhag 11 saal) kar dete hain. Appointment 2030 mein hai jo
+# is window ke andar aata hai, isliye cancel aur reschedule dono 409 dene chahiye.
+def test_change_inside_window_returns_409(client, base, ids, db) -> None:
+    created = client.post(f"{base}/appointments", json=body(ids)).json()["appointment_id"]
+    db.execute(
+        text("UPDATE salons SET cancel_window_hours = 100000 WHERE id = :id"),
+        {"id": ids["salon_id"]},
+    )
+
+    assert client.post(f"{base}/appointments/{created}/cancel").status_code == 409
+    moved = client.post(
+        f"{base}/appointments/{created}/reschedule", json={"new_start_at": f"{DAY}T15:00:00+05:30"}
+    )
+    assert moved.status_code == 409
+
+    # Jo appointment exist nahi karti, use reschedule karne par API 404 return karegi.
+
+
+def test_reschedule_unknown_appointment_returns_404(client, base, ids) -> None:
+    response = client.post(
+        f"{base}/appointments/0/reschedule",
+        json={"new_start_at": f"{DAY}T15:00:00+05:30"},
+    )
+
+    assert response.status_code == 404
