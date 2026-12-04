@@ -3,7 +3,8 @@ PY := $(CURDIR)/.venv/Scripts/python.exe
 else
 PY := $(CURDIR)/.venv/bin/python
 endif
-
+# Is file ka kaam: Common project commands ko shortcuts mein convert karna.
+#  here -v means → Detailed test output show karo.
 .PHONY: setup up down test lint migrate db-test bot
 
 setup:
@@ -22,7 +23,7 @@ migrate:
 	cd api && "$(PY)" -m alembic upgrade head
 db-test: export RUN_DB_TESTS = 1
 db-test:
-	cd api && "$(PY)" -m pytest tests/test_schema.py tests/test_booking.py -v
+	cd api && "$(PY)" -m pytest tests -v
 bot:
 	cd voice && uv run --no-project --python 3.12 --with-requirements requirements-agent.txt bot.py
 format:
