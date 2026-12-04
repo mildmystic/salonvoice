@@ -28,3 +28,6 @@ bot:
 	cd voice && uv run --no-project --python 3.12 --with-requirements requirements-agent.txt bot.py
 format:
 	"$(PY)" -m ruff format api voice
+# Demo salon ka data database mein daalta hai (do baar chalao toh bhi safe hai).
+seed:
+	docker compose exec -T postgres psql -U salon -d salonvoice < infra/seed.sql
