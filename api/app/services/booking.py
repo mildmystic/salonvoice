@@ -50,13 +50,15 @@ def _busy(conn: Connection, staff_id: int, low: datetime, high: datetime) -> lis
     return [Busy(row.start_at, row.end_at) for row in rows]
 
 
+# Salon ka timezone database se nikalta hai. Salon nahi mila toh LookupError aata hai,
+# jisko API 404 (not found) bana dega.
 def _zone_name(conn: Connection, salon_id: int) -> str:
-    return conn.execute(
+    zone = conn.execute(
         text("SELECT timezone FROM salons WHERE id = :salon"), {"salon": salon_id}
-    ).scalar_one()
-
-
-# Database se salon ka timezone fetch karta hai.
+    ).scalar_one_or_none()
+    if zone is None:
+        raise LookupError("salon not found")
+    return zone
 
 
 def _staff_day(  # Check karta hai ki particular staff member kisi particular date
