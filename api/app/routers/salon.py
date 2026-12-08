@@ -99,6 +99,14 @@ class RescheduleIn(BaseModel):
     new_start_at: datetime
 
 
+# Customer ki aane wali appointments ki list ka format.
+class AppointmentOut(BaseModel):
+    id: int
+    service: str
+    staff: str
+    start_at: datetime
+
+
 # Salon ki saari services (naam, time, price) ki list deta hai.
 @router.get("/services", response_model=list[ServiceOut])
 def list_services(salon_id: int, conn: Conn):
@@ -245,3 +253,27 @@ def reschedule(salon_id: int, appointment_id: int, body: RescheduleIn, conn: Con
     except booking.SlotTaken as error:
         raise HTTPException(409, "That time was just taken.") from error
     return {"rescheduled": True}
+
+
+# Phone number ki aane wali appointments (abhi ke baad ki, cancel nahi hui) deta hai.
+# Bot isse caller ki appointment dhundta hai aur cancel/reschedule se pehle owner check karta hai.
+@router.get("/appointments/upcoming", response_model=list[AppointmentOut])
+def upcoming_appointments(salon_id: int, conn: Conn, phone: str):
+    try:
+        phone = clean_phone(phone)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    rows = conn.execute(
+        text(
+            "SELECT a.id, sv.name AS service, st.name AS staff, a.start_at"
+            " FROM appointments a"
+            " JOIN customers c ON c.id = a.customer_id AND c.salon_id = a.salon_id"
+            " JOIN services sv ON sv.id = a.service_id"
+            " JOIN staff st ON st.id = a.staff_id"
+            " WHERE a.salon_id = :salon AND c.phone = :phone"
+            " AND a.status = 'booked' AND a.start_at > :now"
+            " ORDER BY a.start_at LIMIT 10"
+        ),
+        {"salon": salon_id, "phone": phone, "now": datetime.now(UTC)},
+    ).mappings()
+    return [dict(row) for row in rows]

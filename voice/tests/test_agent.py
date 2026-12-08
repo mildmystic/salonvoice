@@ -1,5 +1,7 @@
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -63,3 +65,14 @@ def test_latency_goes_to_next_reply_only() -> None:
     assert "total_ms" not in recorder.turn("user", "hi")
     assert recorder.turn("assistant", "hello")["total_ms"] == 900
     assert "total_ms" not in recorder.turn("assistant", "again")
+
+
+# Prompt mein aaj ki date aur "confirmed" wala rule hona chahiye.
+def test_prompt_has_today_and_the_confirmation_rule(tmp_path: Path) -> None:
+    config = load_config(write(tmp_path, VALID))
+    now = datetime(2030, 12, 10, 17, 10, tzinfo=ZoneInfo("Asia/Kolkata"))
+
+    prompt = system_prompt(config, now)
+
+    assert "2030-12-10" in prompt
+    assert "confirmed" in prompt

@@ -172,3 +172,26 @@ def test_reschedule_unknown_appointment_returns_404(client, base, ids) -> None:
     )
 
     assert response.status_code == 404
+
+
+# Booking ke baad us phone number ki upcoming list mein wahi appointment dikhni chahiye.
+def test_upcoming_lists_my_appointments(client, base, ids) -> None:
+    customer = client.post(f"{base}/customers", json={"name": "Meera", "phone": "+919876543210"})
+    payload = {**body(ids), "customer_id": customer.json()["id"]}
+    created = client.post(f"{base}/appointments", json=payload).json()["appointment_id"]
+
+    response = client.get(f"{base}/appointments/upcoming", params={"phone": "+919876543210"})
+
+    assert [row["id"] for row in response.json()] == [created]
+    assert response.json()[0]["service"] == "Haircut"
+
+
+# Jis phone number par koi booking nahi hai, uski upcoming list empty honi chahiye.
+def test_upcoming_for_another_phone_is_empty(client, base) -> None:
+    response = client.get(
+        f"{base}/appointments/upcoming",
+        params={"phone": "+919999999999"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []

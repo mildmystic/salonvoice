@@ -1,4 +1,6 @@
 salon_name: "Glow Salon"
+timezone: "Asia/Kolkata"
+llm_model: openai/gpt-oss-20b
 language: "en"
 voice_id: ""
 greeting: "Hello, thank you for calling Glow Salon. How can I help you?"
@@ -7,7 +9,6 @@ prompt: |
   Speak in short, natural sentences. Never read out lists or symbols.
   Ask one question at a time.
   Only mention services and prices returned by the list_services tool.
-  You cannot book appointments yet. Say so if asked.
 services:
   - name: "Haircut"
     duration_minutes: 30
